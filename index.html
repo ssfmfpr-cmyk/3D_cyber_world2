@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Öz Hakiki Minecraft 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #7ab9f7; user-select: none; touch-action: none; }
+        canvas { display: block; }
+        
+        /* MOBİL DOKUNMATİK BUTONLAR (MİNECRAFT TARZI) */
+        .kontrolButon {
+            position: absolute; width: 70px; height: 70px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 3px solid #ffffff; border-radius: 15px;
+            color: white; font-family: Arial, sans-serif; font-weight: bold; font-size: 30px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            touch-action: none;
+        }
+        .kontrolButon:active { background: rgba(255, 255, 255, 0.5); }
+        
+        #btnIleri { bottom: 110px; left: 50px; }
+        #btnGeri { bottom: 30px; left: 50px; }
+
+        #bilgi {
+            position: absolute; top: 15px; left: 15px;
+            color: white; font-family: monospace; font-size: 16px;
+            background: rgba(0,0,0,0.4); padding: 8px; border-radius: 5px;
+            pointer-events: none;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="bilgi">BUTONLAR: YÜRÜME | EKRANI KAYDIR: ETRAFA BAKMA</div>
+    <div id="btnIleri" class="kontrolButon">▲</div>
+    <div id="btnGeri" class="kontrolButon">▼</div>
+
+    <script>
+        // 1. SAHNE VE MAVİ GÖKYÜZÜ KURULUMU (Minecraft Havası)
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x7ab9f7); // Orijinal Minecraft Gökyüzü Mavisi
+        scene.fog = new THREE.FogExp2(0x7ab9f7, 0.02); // Ufuk çizgisi sisi
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Güneş Işığı (Minecraft gölgeleri için)
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+        scene.add(ambientLight);
+        const sunLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        sunLight.position.set(50, 100, 50);
+        scene.add(sunLight);
+
+        // Oyuncu boyu: Minecraft'taki gibi tam 1.8 metre yukarıda dursun kamera
+        camera.position.set(0, 1.8, 0);
+
+        // 2. MİNECRAFT BLOK MALZEMELERİ (Üstü Yeşil, Yanları Kahverengi Toprak)
+        const blokGeo = new THREE.BoxGeometry(1, 1, 1);
+        
+        // Elimizde gerçek doku resimleri olmadığı için renklerle tam Minecraft Bloğu yapıyoruz:
+        const matCimenUst = new THREE.MeshLambertMaterial({ color: 0x5b8731 }); // Yeşil Çimen
+        const matToprakYan = new THREE.MeshLambertMaterial({ color: 0x866043 }); // Kahverengi Toprak
+        
+        // Bloğun 6 yüzeyine malzemeleri giydiriyoruz (Üst yeşil, alt ve yanlar toprak)
+        const blokMateryalleri = [
+            matToprakYan, matToprakYan, // Sağ - Sol
+            matCimenUst,  matToprakYan, // Üst - Alt
+            matToprakYan, matToprakYan  // Ön - Arka
+        ];
+
+        // 3. MİNECRAFT DÜNYASINI KÜPLERLE ÖRÜYORUZ
+        const bloklar = [];
+        const dunyaBoyutu = 30; // Etrafta duracak blok alanı
+
+        function dunyaYarat() {
+            for (let x = -dunyaBoyutu; x < dunyaBoyutu; x++) {
+                for (let z = -dunyaBoyutu; z < dunyaBoyutu; z++) {
+                    const yeniBlok = new THREE.Mesh(blokGeo, blokMateryalleri);
+                    
+                    // Blokları yan yana dizerek düz bir arazi oluşturuyoruz
+                    yeniBlok.position.set(x, 0, z);
+                    scene.add(yeniBlok);
+                    bloklar.push(yeniBlok);
+                }
+            }
+        }
+        dunyaYarat();
+
+        // 4. MOBİL DOKUNMATİK BAKMA SİSTEMİ (Kaydırarak Çevreme Bak)
+        let bakiX = 0, bakiY = 0;
+        let hedefBakiX = 0, hedefBakiY = 0;
+        let dokunmaBaslangicX = 0, dokunmaBaslangicY = 0;
+        let bakisDokunmaId = null;
+
+        window.addEventListener('touchstart', (e) => {
+            for(let i=0; i<e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                // Eğer sol alttaki butonlara dokunulmadıysa ekranı çevir
+                if (t.clientX > 150 && bakisDokunmaId === null) {
+                    bakisDokunmaId = t.identifier;
+                    dokunmaBaslangicX = t.clientX;
+                    dokunmaBaslangicY = t.clientY;
+                }
+            }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            for(let i=0; i<e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if(t.identifier === bakisDokunmaId) {
+                    let diffX = t.clientX - dokunmaBaslangicX;
+                    let diffY = t.clientY - dokunmaBaslangicY;
+                    
+                    hedefBakiX -= diffX * 0.005;
+                    hedefBakiY -= diffY * 0.005;
+                    hedefBakiY = Math.max(-Math.PI/2.5, Math.min(Math.PI/2.5, hedefBakiY)); // Yukarı/aşağı kısıtlaması
+                    
+                    dokunmaBaslangicX = t.clientX;
+                    dokunmaBaslangicY = t.clientY;
+                }
+            }
+        });
+
+        window.addEventListener('touchend', (e) => {
+            for(let i=0; i<e.changedTouches.length; i++) {
+                if(e.changedTouches[i].identifier === bakisDokunmaId) {
+                    bakisDokunmaId = null;
+                }
+            }
+        });
+
+        // 5. YÜRÜME BUTONLARI KONTROLÜ
+        let yuruIleri = false;
+        let yuruGeri = false;
+        const yürümeHizi = 0.12;
+
+        const btnIleri = document.getElementById('btnIleri');
+        const btnGeri = document.getElementById('btnGeri');
+
+        btnIleri.addEventListener('touchstart', () => { yuruIleri = true; });
+        btnIleri.addEventListener('touchend', () => { yuruIleri = false; });
+        btnGeri.addEventListener('touchstart', () => { yuruGeri = true; });
+        btnGeri.addEventListener('touchend', () => { yuruGeri = false; });
+
+        // PC kullananlar olursa diye klavye de dursun arkada:
+        window.addEventListener('keydown', (e) => {
+            if (e.key === "w" || e.key === "ArrowUp") yuruIleri = true;
+            if (e.key === "s" || e.key === "ArrowDown") yuruGeri = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.key === "w" || e.key === "ArrowUp") yuruIleri = false;
+            if (e.key === "s" || e.key === "ArrowDown") yuruGeri = false;
+        });
+
+        // 6. ANA DÖNGÜ VE GERÇEKTEN SONSUZ BLOK MOTORU
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Kameranın yumuşak dönmesini sağla
+            bakiX += (hedefBakiX - bakiX) * 0.2;
+            bakiY += (hedefBakiY - bakiY) * 0.2;
+            camera.rotation.y = bakiX;
+            camera.rotation.x = bakiY;
+
+            // Baktığın yöne doğru yürüme hesabı
+            const forward = new THREE.Vector3();
+            camera.getWorldDirection(forward);
+            forward.y = 0; // Havaya uçmayı engelle, blokların üstünde kal
+            forward.normalize();
+
+            if (yuruIleri) {
+                camera.position.x += forward.x * yürümeHizi;
+                camera.position.z += forward.z * yürümeHizi;
+            }
+            if (yuruGeri) {
+                camera.position.x -= forward.x * yürümeHizi;
+                camera.position.z -= forward.z * yürümeHizi;
+            }
+
+            // GERÇEKTEN SONSUZLUK: Sen yürüdükçe blokları önüne taşır (Minecraft Chunk Mantığı)
+            const pX = camera.position.x;
+            const pZ = camera.position.z;
+            const sinir = dunyaBoyutu;
+
+            for (let i = 0; i < bloklar.length; i++) {
+                const blok = bloklar[i];
+                // Blok oyuncudan çok uzaklaşırsa, tam tersi tarafa (yani önüne) ışınla
+                if (blok.position.x - pX > sinir)  blok.position.x -= sinir * 2;
+                if (blok.position.x - pX < -sinir) blok.position.x += sinir * 2;
+                if (blok.position.z - pZ > sinir)  blok.position.z -= sinir * 2;
+                if (blok.position.z - pZ < -sinir) blok.position.z += sinir * 2;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Ekran yeniden boyutlandırma
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
